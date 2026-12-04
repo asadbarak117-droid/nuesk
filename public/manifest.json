@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Nusuk Group Manager",
+  "version": "1.0.0",
+  "description": "A local dashboard for monitoring Nusuk Umrah groups.",
+  "action": {
+    "default_title": "Nusuk Group Manager",
+    "default_popup": "index.html"
+  },
+  "permissions": ["activeTab"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://masar.nusuk.sa/umrah/mutamer-group/group-list"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
