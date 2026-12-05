@@ -104,7 +104,7 @@
       const state = isVisible(stateCell) ? textOf(stateCell) : ''
       const selectionState = rowSelection(row)
       const eligible = state.toLocaleLowerCase() === 'package assigned'
-      return { id: `${number}::${name}::${index}`, number, name, state, eligible, selectionState }
+        return { id: `${number}::${name}::${index}`, externalKey: `${number}::${name}::${index}`, number, name, state, eligible, selectionState }
     }).filter(group => group.number && group.name && group.state)
 
     const eligibleGroups = groups.filter(group => group.eligible)

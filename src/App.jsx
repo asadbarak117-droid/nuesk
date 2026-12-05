@@ -6,6 +6,8 @@ import { createLog, DEMO_GROUPS } from './services/mockData'
 import { CaptchaStatus, ClockCard, ConnectionStatus, Footer, GroupSelection, Header, ReadyGroup, SendLog, Sidebar, Statistics, TargetTime, Toast } from './components/DashboardSections'
 import './App.css'
 import './extension.css'
+import { api, apiConfigured, getToken, setToken, setUnauthorizedHandler } from './services/api'
+import { AuthPanel } from './components/AuthPanel'
 
 const VERSION = '1.0.0'
 const EMPTY_GROUPS = []
@@ -23,6 +25,33 @@ function App() {
   const [logs, setLogs] = useState([])
   const [notice, setNotice] = useState(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [authUser, setAuthUser] = useState(null)
+  const [authReady, setAuthReady] = useState(!apiConfigured)
+
+  const loadUserData = useCallback(async () => {
+    const [settingsResult, activityResult] = await Promise.all([api('/settings'), api('/activity'), api('/groups')])
+    const settings = settingsResult.settings
+    setEnabled(settings.enabled)
+    setTarget(settings.targetTime ? new Date(settings.targetTime).toLocaleString('sv-SE').replace(' ', 'T').slice(0, 16) : '')
+    setCaptchaSolved(settings.captchaSolved)
+    setPrepared((await api('/preparations')).preparations.reduce((total, entry) => total + entry.groups.length, 0))
+    setLogs(activityResult.logs.map(log => { const date = new Date(log.occurredAt); return { id: log._id, groupNumber: log.groupNumber || '', groupName: log.groupName || '', action: log.action, status: log.status, date: date.toLocaleDateString(), time: date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) } }))
+  }, [])
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => { setAuthUser(null); setAuthReady(true); setEnabled(true); setTarget(''); setLogs([]); setPrepared(0); setCaptchaSolved(0) })
+    if (!apiConfigured || !getToken()) return
+    let active = true
+    api('/auth/me').then(({ user }) => { if (active) { setAuthUser(user); return loadUserData() } }).catch(() => { if (active) setAuthUser(null) }).finally(() => { if (active) setAuthReady(true) })
+    return () => { active = false; setUnauthorizedHandler(() => {}) }
+  }, [loadUserData])
+
+  async function authenticate(mode, credentials) {
+    const result = await api(`/auth/${mode}`, { method: 'POST', body: credentials, auth: false })
+    setToken(result.token)
+    setAuthUser(result.user)
+    await loadUserData()
+  }
 
   const refreshConnection = useCallback(async () => {
     setConnection(await checkNusukTab())
@@ -53,6 +82,7 @@ function App() {
   }
   function toggleEnabled(value) {
     setEnabled(value)
+    if (apiConfigured && getToken()) api('/settings', { method: 'PATCH', body: { enabled: value } }).catch(error => notify('error', error.message))
     notify(value ? 'success' : 'info', value ? 'Extension enabled.' : 'Extension disabled. Your settings and logs are preserved.')
   }
   function handleReady() {
@@ -64,9 +94,12 @@ function App() {
     if (target && new Date(target).getTime() <= Date.now()) return notify('error', 'Your target time has passed. Set a future target or clear it.')
     setPreparationStatus('preparing')
     const action = liveMode ? 'Prepared from live page data for manual step' : 'Prepared in demo preview for manual step'
-    window.setTimeout(() => {
+    const persistPreparation = apiConfigured && getToken() ? api('/groups/prepare', { method: 'POST', body: { sourceTabId: new URLSearchParams(location.search).get('sourceTabId') || 'preview', targetTime: target || null, groups: selectedGroups.map(group => ({ groupKey: group.id, number: group.number, name: group.name })) } }) : Promise.resolve()
+    window.setTimeout(async () => {
+      try { await persistPreparation } catch (error) { notify('error', `Could not save preparation: ${error.message}`); setPreparationStatus('idle'); return }
       setPrepared(value => value + selectedGroups.length)
-      setLogs(current => [...selectedGroups.map(group => createLog(group, action)), ...current])
+      if (!apiConfigured || !getToken()) setLogs(current => [...selectedGroups.map(group => createLog(group, action)), ...current])
+      else api('/activity').then(({ logs: persisted }) => setLogs(persisted.map(log => { const date = new Date(log.occurredAt); return { id: log._id, groupNumber: log.groupNumber || '', groupName: log.groupName || '', action: log.action, status: log.status, date: date.toLocaleDateString(), time: date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) } }))).catch(() => {})
       setPreparationStatus('prepared')
       notify('success', `${selectedGroups.length} ${selectedGroups.length === 1 ? 'group' : 'groups'} organized for your next manual step.`)
       window.setTimeout(() => setPreparationStatus('idle'), 1200)
@@ -84,6 +117,7 @@ function App() {
   function clearLogs() {
     if (!window.confirm('Clear all preparation logs? This cannot be undone.')) return
     setLogs([])
+    if (apiConfigured && getToken()) api('/activity', { method: 'DELETE' }).catch(error => notify('error', error.message))
     notify('info', 'Preparation logs cleared.')
   }
 
@@ -92,11 +126,14 @@ function App() {
     ? connection.snapshot?.reason || 'No eligible groups detected in the visible table.'
     : undefined
 
+  if (apiConfigured && !authReady) return <main className="auth-shell"><div className="auth-loading">Loading your workspace…</div></main>
+  if (apiConfigured && !authUser) return <AuthPanel onAuthenticated={authenticate} configured={apiConfigured} />
+
   return <main className="app-shell">
     <Sidebar open={sidebarOpen} version={VERSION} onNavigate={() => setSidebarOpen(false)} />
     {sidebarOpen && <button className="sidebar-scrim" type="button" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
     <div className="workspace">
-      <Header enabled={enabled} onToggle={toggleEnabled} version={VERSION} onMenuToggle={() => setSidebarOpen(value => !value)} />
+      <Header enabled={enabled} onToggle={toggleEnabled} version={VERSION} onMenuToggle={() => setSidebarOpen(value => !value)} user={authUser} onLogout={() => { setToken(null); setAuthUser(null); setLogs([]); setPrepared(0); setEnabled(true); setTarget(''); setCaptchaSolved(0) }} />
       <div className="dashboard-content">
         <div className="page-intro"><div><span className="eyebrow">DASHBOARD / OVERVIEW</span><h1>Welcome back</h1><p>Monitor your group readiness and prepare the next manual step.</p></div><div className="intro-date"><span>LOCAL DATE</span><strong>{now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</strong></div></div>
         <section className="dashboard-section" id="overview">
@@ -115,10 +152,10 @@ function App() {
           <div className="dashboard-aside">
             <section className="dashboard-section" id="schedule"><div className="section-title"><div><span className="section-kicker">TIMING</span><h2>Target schedule</h2></div></div>
               <ClockCard now={now} target={target} />
-              <TargetTime target={target} now={now} onSet={value => { setTarget(value); notify('success', 'Target time saved in this session.') }} onClear={() => { setTarget(''); notify('info', 'Target time cleared.') }} enabled={enabled} />
+              <TargetTime target={target} now={now} onSet={value => { setTarget(value); if (apiConfigured && getToken()) api('/settings', { method: 'PATCH', body: { targetTime: new Date(value).toISOString() } }).catch(error => notify('error', error.message)); notify('success', 'Target time saved.') }} onClear={() => { setTarget(''); if (apiConfigured && getToken()) api('/settings', { method: 'PATCH', body: { targetTime: null } }).catch(error => notify('error', error.message)); notify('info', 'Target time cleared.') }} enabled={enabled} />
             </section>
             <section className="dashboard-section" id="verification"><div className="section-title"><div><span className="section-kicker">ACCOUNT SECURITY</span><h2>Verification status</h2></div></div>
-              <CaptchaStatus solved={captchaSolved} pending={captchaPending} onMarkCompleted={() => { setCaptchaSolved(count => count + 1); notify('success', 'Verification completion recorded by you.') }} enabled={enabled} />
+              <CaptchaStatus solved={captchaSolved} pending={captchaPending} onMarkCompleted={() => { setCaptchaSolved(count => { const next = count + 1; if (apiConfigured && getToken()) api('/settings', { method: 'PATCH', body: { captchaSolved: next } }).catch(error => notify('error', error.message)); return next }); notify('success', 'Verification completion recorded by you.') }} enabled={enabled} />
             </section>
           </div>
         </div>
