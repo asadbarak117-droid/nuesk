@@ -79,7 +79,7 @@ function validateExtensionOrigin(origin) {
   if (
     parsed.protocol !== "chrome-extension:" ||
     !extensionIdPattern.test(parsed.hostname) ||
-    parsed.pathname !== "/" ||
+    !["", "/"].includes(parsed.pathname) ||
     parsed.search ||
     parsed.hash ||
     parsed.username ||
