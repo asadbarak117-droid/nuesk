@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "description": "A local dashboard for monitoring Nusuk Umrah groups.",
   "action": {
-    "default_title": "Open Nusuk Group Manager dashboard"
+    "default_title": "Open Nusuk Group Manager dashboard",
+    "default_popup": "index.html"
   },
   "permissions": ["activeTab"],
   "background": {
