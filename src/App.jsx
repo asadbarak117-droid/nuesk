@@ -29,20 +29,56 @@ function App() {
   const [authReady, setAuthReady] = useState(!apiConfigured)
 
   const loadUserData = useCallback(async () => {
-    const [settingsResult, activityResult] = await Promise.all([api('/settings'), api('/activity'), api('/groups')])
+    const [settingsResult, activityResult, _groupsResult, preparationsResult] = await Promise.all([
+      api('/settings'),
+      api('/activity'),
+      api('/groups'),
+      api('/preparations'),
+    ])
     const settings = settingsResult.settings
+    const targetValue = settings.targetTime ? new Date(settings.targetTime).toLocaleString('sv-SE').replace(' ', 'T').slice(0, 16) : ''
+    const preparedCount = preparationsResult.preparations.reduce((total, entry) => total + entry.groups.length, 0)
+    const activityLogs = activityResult.logs.map(log => {
+      const date = new Date(log.occurredAt)
+      return {
+        id: log._id,
+        groupNumber: log.groupNumber || '',
+        groupName: log.groupName || '',
+        action: log.action,
+        status: log.status,
+        date: date.toLocaleDateString(),
+        time: date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      }
+    })
+
     setEnabled(settings.enabled)
-    setTarget(settings.targetTime ? new Date(settings.targetTime).toLocaleString('sv-SE').replace(' ', 'T').slice(0, 16) : '')
+    setTarget(targetValue)
     setCaptchaSolved(settings.captchaSolved)
-    setPrepared((await api('/preparations')).preparations.reduce((total, entry) => total + entry.groups.length, 0))
-    setLogs(activityResult.logs.map(log => { const date = new Date(log.occurredAt); return { id: log._id, groupNumber: log.groupNumber || '', groupName: log.groupName || '', action: log.action, status: log.status, date: date.toLocaleDateString(), time: date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) } }))
+    setPrepared(preparedCount)
+    setLogs(activityLogs)
   }, [])
 
   useEffect(() => {
     setUnauthorizedHandler(() => { setAuthUser(null); setAuthReady(true); setEnabled(true); setTarget(''); setLogs([]); setPrepared(0); setCaptchaSolved(0) })
-    if (!apiConfigured || !getToken()) return
+    if (!apiConfigured) return
+    if (!getToken()) {
+      setAuthUser(null)
+      setAuthReady(true)
+      return
+    }
     let active = true
-    api('/auth/me').then(({ user }) => { if (active) { setAuthUser(user); return loadUserData() } }).catch(() => { if (active) setAuthUser(null) }).finally(() => { if (active) setAuthReady(true) })
+    api('/auth/me')
+      .then(async ({ user }) => {
+        if (!active) return
+        setAuthUser(user)
+        try {
+          await loadUserData()
+        } catch (error) {
+          if (active) notify('warning', `Signed in, but dashboard data could not be loaded: ${error.message}`)
+        }
+      })
+      .catch(() => { if (active) setAuthUser(null) })
+      .finally(() => { if (active) setAuthReady(true) })
     return () => { active = false; setUnauthorizedHandler(() => {}) }
   }, [loadUserData])
 
@@ -50,7 +86,12 @@ function App() {
     const result = await api(`/auth/${mode}`, { method: 'POST', body: credentials, auth: false })
     setToken(result.token)
     setAuthUser(result.user)
-    await loadUserData()
+    setAuthReady(true)
+    try {
+      await loadUserData()
+    } catch (error) {
+      if (getToken()) notify('warning', `Signed in, but dashboard data could not be loaded: ${error.message}`)
+    }
   }
 
   const refreshConnection = useCallback(async () => {
@@ -133,7 +174,7 @@ function App() {
     <Sidebar open={sidebarOpen} version={VERSION} onNavigate={() => setSidebarOpen(false)} />
     {sidebarOpen && <button className="sidebar-scrim" type="button" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
     <div className="workspace">
-      <Header enabled={enabled} onToggle={toggleEnabled} version={VERSION} onMenuToggle={() => setSidebarOpen(value => !value)} user={authUser} onLogout={() => { setToken(null); setAuthUser(null); setLogs([]); setPrepared(0); setEnabled(true); setTarget(''); setCaptchaSolved(0) }} />
+      <Header enabled={enabled} onToggle={toggleEnabled} version={VERSION} onMenuToggle={() => setSidebarOpen(value => !value)} user={authUser} onLogout={() => { setToken(null); setAuthUser(null); setAuthReady(true); setLogs([]); setPrepared(0); setEnabled(true); setTarget(''); setCaptchaSolved(0) }} />
       <div className="dashboard-content">
         <div className="page-intro"><div><span className="eyebrow">DASHBOARD / OVERVIEW</span><h1>Welcome back</h1><p>Monitor your group readiness and prepare the next manual step.</p></div><div className="intro-date"><span>LOCAL DATE</span><strong>{now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</strong></div></div>
         <section className="dashboard-section" id="overview">

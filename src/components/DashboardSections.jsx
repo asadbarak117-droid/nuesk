@@ -1,6 +1,6 @@
 import {
   Activity, AlarmClock, ArrowUpRight, Check, CheckCircle2, CircleHelp, Clipboard,
-  Clock3, Copy, ExternalLink, LayoutDashboard, ListChecks, Menu, RefreshCw,
+  Clock3, Copy, ExternalLink, LayoutDashboard, ListChecks, LogOut, Menu, RefreshCw,
   ShieldCheck, Trash2, UsersRound, X,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -26,12 +26,13 @@ export function Sidebar({ open, onNavigate, version }) {
   </aside>
 }
 
-export function Header({ enabled, onToggle, version, onMenuToggle }) {
+export function Header({ enabled, onToggle, version, onMenuToggle, user, onLogout }) {
   return <header className="topbar">
     <button className="menu-toggle" type="button" aria-label="Toggle navigation" onClick={onMenuToggle}><Menu size={19} /></button>
     <div className="header-heading"><span>UMRAH OPERATIONS</span><strong>Group workspace</strong></div>
     <div className="topbar-actions"><span className="version">v{version}</span><span className={`extension-state ${enabled ? 'state-enabled' : ''}`}><i />{enabled ? 'Extension on' : 'Extension off'}</span>
       <button className={`switch ${enabled ? 'is-on' : ''}`} role="switch" aria-checked={enabled} aria-label="Enable extension" onClick={() => onToggle(!enabled)}><span /></button>
+      {user && <button className="logout-button" type="button" onClick={onLogout} title={`Sign out ${user.email || ''}`}><LogOut size={14} /><span>Logout</span></button>}
     </div>
   </header>
 }

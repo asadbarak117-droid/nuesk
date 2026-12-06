@@ -66,6 +66,10 @@ app.post('/api/groups/prepare', body('sourceTabId').isString().isLength({ min: 1
   const preparation = await GroupPreparation.create({ userId: req.userId, sourceTabId: req.body.sourceTabId, groups: req.body.groups, targetTime: req.body.targetTime || null, activityLogIds: ids })
   res.status(201).json({ preparation })
 })
+app.get('/api/preparations', async (req, res) => {
+  const preparations = await GroupPreparation.find({ userId: req.userId }).sort({ createdAt: -1 })
+  res.json({ preparations })
+})
 app.get('/api/activity', query('limit').optional().isInt({ min: 1, max: 200 }), query('before').optional().isISO8601(), validate, async (req, res) => {
   const filter = { userId: req.userId, ...(req.query.before ? { occurredAt: { $lt: new Date(req.query.before) } } : {}) }
   res.json({ logs: await ActivityLog.find(filter).sort({ occurredAt: -1 }).limit(Number(req.query.limit || 50)) })
